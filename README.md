@@ -9,7 +9,9 @@ lets each account see the projects it owns.
 ## Setup
 
 1. `cp .env.example .env` and fill in your Supabase URL and anon key.
-2. In Supabase → Settings → API → *Exposed schemas*, add `jira`.
+2. Expose the `jira` schema to the API: Supabase → Settings → API → *Exposed schemas*, add `jira`
+   (or run `alter role authenticator set pgrst.db_schemas = 'public, graphql_public, jira'; notify pgrst, 'reload config';`).
+   For live board updates, also run `alter publication supabase_realtime add table jira.issues;`.
 3. Run the files in `supabase/migrations/` in order (002 → 006) in the SQL editor.
    `001` is the old `public`-schema layout and is not needed for a new install.
 4. Create your account in Supabase → Authentication → Users → *Add user*.

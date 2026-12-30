@@ -1,16 +1,23 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
 
 /**
  * Subscribes to real-time changes on the jira.issues table for a given project.
- * Calls `onRefresh` whenever any INSERT, UPDATE or DELETE event fires.
+ * Calls `onRefresh` after INSERT, UPDATE or DELETE events. Bursts of events
+ * (e.g. re-ordering a column updates several rows) trigger a single refresh.
  *
  * Requirements: enable Realtime on the `jira.issues` table in your Supabase project
  * (Database → Replication → supabase_realtime publication → add jira.issues).
  */
+const REFRESH_DEBOUNCE_MS = 400;
+
 export function useRealtimeIssues(projectId: string | null, onRefresh: () => void) {
+  const refreshRef = useRef(onRefresh);
+  refreshRef.current = onRefresh;
+
   useEffect(() => {
     if (!projectId) return;
+    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const channel = supabase
       .channel(`issues-${projectId}`)
@@ -24,13 +31,15 @@ export function useRealtimeIssues(projectId: string | null, onRefresh: () => voi
           filter: `project_id=eq.${projectId}`,
         },
         () => {
-          onRefresh();
+          if (timer) clearTimeout(timer);
+          timer = setTimeout(() => refreshRef.current(), REFRESH_DEBOUNCE_MS);
         }
       )
       .subscribe();
 
     return () => {
+      if (timer) clearTimeout(timer);
       supabase.removeChannel(channel);
     };
-  }, [projectId, onRefresh]);
+  }, [projectId]);
 }

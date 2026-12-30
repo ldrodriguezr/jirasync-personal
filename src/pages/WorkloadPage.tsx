@@ -7,6 +7,7 @@ import IssueTypeIcon from '../components/issues/IssueTypeIcon';
 import PriorityIcon from '../components/issues/PriorityIcon';
 import Avatar from '../components/ui/Avatar';
 import IssueModal from '../components/issues/IssueModal';
+import { isOverdue } from '../lib/dates';
 
 const CAPACITY_PER_PERSON = 8; // default story points per sprint per person
 
@@ -55,7 +56,7 @@ export default function WorkloadPage() {
     const done = assigned.filter((i) => i.status === 'done').length;
     const inProgress = assigned.filter((i) => i.status === 'in_progress').length;
     const overdue = assigned.filter(
-      (i) => i.due_date && i.status !== 'done' && new Date(i.due_date) < new Date()
+      (i) => i.status !== 'done' && isOverdue(i.due_date)
     ).length;
     return { profile, assigned, points, done, inProgress, overdue };
   }).filter((p) => p.assigned.length > 0);

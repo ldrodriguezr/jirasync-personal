@@ -5,6 +5,7 @@ import type { Issue } from '../../types';
 import IssueTypeIcon from './IssueTypeIcon';
 import PriorityIcon from './PriorityIcon';
 import Avatar from '../ui/Avatar';
+import { isOverdue as isPastDue, parseDay } from '../../lib/dates';
 
 interface IssueCardProps {
   issue: Issue;
@@ -25,7 +26,7 @@ export default function IssueCard({
   const totalChecks = issue.checklists?.length ?? 0;
   const commentCount = issue.comments?.filter((c) => !c.is_system).length ?? 0;
   const isOverdue =
-    issue.due_date && issue.status !== 'done' && new Date(issue.due_date) < new Date();
+    issue.status !== 'done' && isPastDue(issue.due_date);
 
   return (
     <div
@@ -86,7 +87,7 @@ export default function IssueCard({
           {issue.due_date && (
             <span className={`text-[10px] flex items-center gap-0.5 ${isOverdue ? 'text-red-500 font-semibold' : 'text-gray-400'}`}>
               <Calendar size={10} />
-              {format(new Date(issue.due_date), 'MMM d')}
+              {format(parseDay(issue.due_date), 'MMM d')}
             </span>
           )}
           {issue.assignee && (

@@ -4,6 +4,7 @@ import { TrendingUp, AlertTriangle, CheckCircle2, Clock, Layers } from 'lucide-r
 import { getIssues, getSprints } from '../lib/db';
 import { useApp } from '../context/AppContext';
 import type { Issue, Sprint } from '../types';
+import { isOverdue } from '../lib/dates';
 
 type ProjectHealth = 'on-track' | 'at-risk' | 'delayed' | 'no-data';
 
@@ -48,7 +49,7 @@ export default function PortfolioPage() {
         const done = issues.filter((i) => i.status === 'done').length;
         const inProgress = issues.filter((i) => i.status === 'in_progress').length;
         const now = new Date();
-        const overdue = issues.filter((i) => i.due_date && i.status !== 'done' && new Date(i.due_date) < now).length;
+        const overdue = issues.filter((i) => i.status !== 'done' && isOverdue(i.due_date, now)).length;
         const pct = total > 0 ? Math.round((done / total) * 100) : 0;
 
         const activeSprint = sprints.find((s) => s.status === 'active') ?? null;

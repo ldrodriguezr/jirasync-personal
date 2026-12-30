@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { DragDropContext, Droppable, Draggable, DropResult } from '@hello-pangea/dnd';
 import { Plus, Filter, Archive, RefreshCw, Layers, Keyboard } from 'lucide-react';
-import { getIssues, createIssue, updateIssue, getSprints } from '../lib/db';
+import { getIssues, createIssue, saveIssuePositions, getSprints, runAutomations } from '../lib/db';
 import { useApp } from '../context/AppContext';
 import { useRealtimeIssues } from '../hooks/useRealtimeIssues';
 import { useKeyboardShortcuts } from '../hooks/useKeyboardShortcuts';
@@ -108,7 +108,6 @@ export default function BoardPage() {
 
   // Load on mount and when active project changes
   useEffect(() => { load(); }, [load]);
-  useEffect(() => { if (activeProject) load(); }, [activeProject?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keyboard shortcuts
   useKeyboardShortcuts({
@@ -121,17 +120,56 @@ export default function BoardPage() {
   });
 
   const handleDragEnd = async (result: DropResult) => {
-    const { draggableId, destination } = result;
-    if (!destination) return;
+    const { draggableId, source, destination } = result;
+    if (!destination || !activeProject) return;
+    if (source.droppableId === destination.droppableId && source.index === destination.index) return;
+
     const newStatus = destination.droppableId as IssueStatus;
     const issue = issues.find((i) => i.id === draggableId);
-    if (!issue || issue.status === newStatus) return;
+    if (!issue) return;
+    const prevStatus = issue.status;
 
-    // Optimistic update
+    // The drop index refers to the cards currently visible in the column
+    // (filters applied), so find the visible card we were dropped in front of.
+    const visibleTarget = filtered.filter((i) => i.status === newStatus && i.id !== draggableId);
+    const before = visibleTarget[destination.index];
+    const column = issues.filter((i) => i.status === newStatus && i.id !== draggableId);
+    const insertAt = before ? column.findIndex((i) => i.id === before.id) : column.length;
+    column.splice(insertAt, 0, { ...issue, status: newStatus });
+
+    const changes = column
+      .map((i, index) => ({ issue: i, order_rank: index }))
+      .filter(({ issue: i, order_rank }) => i.id === draggableId || i.order_rank !== order_rank)
+      .map(({ issue: i, order_rank }) => ({
+        id: i.id,
+        order_rank,
+        ...(i.id === draggableId && prevStatus !== newStatus ? { status: newStatus } : {}),
+      }));
+
+    // Optimistic update, rolled back if the server rejects it.
+    const previous = issues;
+    const ranks = new Map(column.map((i, index) => [i.id, index]));
     setIssues((prev) =>
-      prev.map((i) => (i.id === draggableId ? { ...i, status: newStatus } : i))
+      prev
+        .map((i) =>
+          ranks.has(i.id)
+            ? { ...i, status: i.id === draggableId ? newStatus : i.status, order_rank: ranks.get(i.id)! }
+            : i
+        )
+        .sort((a, b) => a.order_rank - b.order_rank)
     );
-    await updateIssue(draggableId, { status: newStatus });
+
+    const ok = await saveIssuePositions(changes);
+    if (!ok) {
+      setIssues(previous);
+      return;
+    }
+    if (prevStatus !== newStatus) {
+      await runAutomations(activeProject.id, { ...issue, status: newStatus }, 'status_changed', {
+        from: prevStatus,
+        to: newStatus,
+      });
+    }
   };
 
   const handleCreate = async (e: React.FormEvent) => {

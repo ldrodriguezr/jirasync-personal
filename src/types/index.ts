@@ -85,6 +85,7 @@ export interface Issue {
   is_archived: boolean;
   created_at: string;
   updated_at: string;
+  completed_at?: string | null;
   // Joined / computed
   assignee?: Profile | null;
   reporter?: Profile | null;

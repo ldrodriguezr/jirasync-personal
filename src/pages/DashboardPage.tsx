@@ -1,12 +1,13 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { TrendingUp, CheckCircle2, Clock, AlertCircle, Users, LayoutDashboard } from 'lucide-react';
-import { format, startOfWeek, isAfter, isBefore, parseISO } from 'date-fns';
+import { format, startOfWeek, isAfter, parseISO } from 'date-fns';
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
 import { getIssueStats, getSprints, getBurndownData, getVelocityData, type BurndownPoint, type VelocityPoint } from '../lib/db';
 import { useApp } from '../context/AppContext';
 import type { Sprint } from '../types';
 import { PRIORITIES, TYPE_COLORS } from '../types';
 import Avatar from '../components/ui/Avatar';
+import { isOverdue } from '../lib/dates';
 
 interface StatRow {
   status: string;
@@ -64,7 +65,7 @@ export default function DashboardPage() {
   const inProgress = stats.filter((s) => s.status === 'in_progress').length;
   const now = new Date();
   const overdue = stats.filter(
-    (s) => s.due_date && s.status !== 'done' && isBefore(parseISO(s.due_date), now)
+    (s) => s.status !== 'done' && isOverdue(s.due_date, now)
   ).length;
   const weekStart = startOfWeek(now);
   const createdThisWeek = stats.filter((s) => isAfter(parseISO(s.created_at), weekStart)).length;

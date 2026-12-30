@@ -10,6 +10,7 @@ import { useApp } from '../context/AppContext';
 import type { Issue } from '../types';
 import IssueModal from '../components/issues/IssueModal';
 import PriorityIcon from '../components/issues/PriorityIcon';
+import { parseDay } from '../lib/dates';
 
 const STATUS_DOT: Record<string, string> = {
   backlog:     'bg-gray-400',
@@ -46,7 +47,7 @@ export default function CalendarPage() {
   const days = eachDayOfInterval({ start: calStart, end: calEnd });
 
   const issuesByDay = (day: Date) =>
-    issues.filter((i) => i.due_date && isSameDay(new Date(i.due_date), day));
+    issues.filter((i) => i.due_date && isSameDay(parseDay(i.due_date), day));
 
   if (!activeProject) {
     return (

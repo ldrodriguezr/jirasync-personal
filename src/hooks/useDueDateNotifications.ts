@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import type { Issue } from '../types';
+import { daysUntil } from '../lib/dates';
 
 const STORAGE_KEY = 'mytask_notified_issues';
 const DAYS_AHEAD = 2;
@@ -37,8 +38,6 @@ export function useDueDateNotifications(issues: Issue[]) {
       if (permission !== 'granted') return;
 
       const now = new Date();
-      const cutoff = new Date(now);
-      cutoff.setDate(cutoff.getDate() + DAYS_AHEAD);
 
       const notified = getNotifiedSet();
 
@@ -46,9 +45,8 @@ export function useDueDateNotifications(issues: Issue[]) {
         if (!issue.due_date || issue.status === 'done') return;
         if (notified.has(issue.id)) return;
 
-        const due = new Date(issue.due_date);
-        if (due <= cutoff && due >= now) {
-          const daysLeft = Math.ceil((due.getTime() - now.getTime()) / 86_400_000);
+        const daysLeft = daysUntil(issue.due_date, now);
+        if (daysLeft >= 0 && daysLeft <= DAYS_AHEAD) {
           const label = daysLeft === 0 ? 'due today' : daysLeft === 1 ? 'due tomorrow' : `due in ${daysLeft} days`;
 
           new Notification(`⚠️ ${issue.ticket_id} ${label}`, {
@@ -57,7 +55,7 @@ export function useDueDateNotifications(issues: Issue[]) {
             tag: issue.id, // prevents duplicates in the notification tray
           });
           markNotified(issue.id);
-        } else if (due < now) {
+        } else if (daysLeft < 0) {
           // Overdue
           if (notified.has(`overdue_${issue.id}`)) return;
           new Notification(`🔴 Overdue: ${issue.ticket_id}`, {

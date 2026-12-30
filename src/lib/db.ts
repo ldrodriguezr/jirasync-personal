@@ -13,6 +13,8 @@ import type {
   Priority,
 } from '../types';
 
+import { formatDay, parseDay } from './dates';
+
 const jiraDb = supabase.schema('jira');
 
 // ── Profiles ──────────────────────────────────────────────────────────────────
@@ -178,25 +180,31 @@ export async function createIssue(payload: {
   const { project_key, ...rest } = payload;
 
   // Get next ticket ID atomically
-  const { data: ticketData } = await jiraDb.rpc('get_next_ticket_id', {
+  const { data: ticketData, error: ticketError } = await jiraDb.rpc('get_next_ticket_id', {
     p_project_id: rest.project_id,
     p_project_key: project_key,
   });
+  // Never insert an issue without a ticket ID.
+  if (ticketError || !ticketData) return null;
 
   const { data } = await jiraDb
     .from('issues')
     .insert({ ...rest, ticket_id: ticketData as string })
     .select()
     .single();
-  return data as Issue | null;
+  const created = data as Issue | null;
+  if (created) await runAutomations(created.project_id, created, 'issue_created');
+  return created;
 }
 
-export async function updateIssue(id: string, payload: Partial<Issue>): Promise<void> {
+/** Returns false when the update was rejected, so callers can roll back optimistic UI. */
+export async function updateIssue(id: string, payload: Partial<Issue>): Promise<boolean> {
   // Strip joined fields
   const { assignee, reporter, checklists, links, comments, subtasks, parent, epic, sprint, ...rest } = payload;
   void assignee; void reporter; void checklists; void links; void comments;
   void subtasks; void parent; void epic; void sprint;
-  await jiraDb.from('issues').update(rest).eq('id', id);
+  const { error } = await jiraDb.from('issues').update(rest).eq('id', id);
+  return !error;
 }
 
 export async function deleteIssue(id: string): Promise<void> {
@@ -207,8 +215,14 @@ export async function archiveIssue(id: string, archived: boolean): Promise<void>
   await jiraDb.from('issues').update({ is_archived: archived }).eq('id', id);
 }
 
-export async function reorderIssue(id: string, rank: number): Promise<void> {
-  await jiraDb.from('issues').update({ order_rank: rank }).eq('id', id);
+/** Persists a new status and/or position for several issues at once. */
+export async function saveIssuePositions(
+  updates: { id: string; status?: IssueStatus; order_rank: number }[]
+): Promise<boolean> {
+  const results = await Promise.all(
+    updates.map(({ id, ...fields }) => jiraDb.from('issues').update(fields).eq('id', id))
+  );
+  return results.every((r) => !r.error);
 }
 
 // ── Checklists ────────────────────────────────────────────────────────────────
@@ -278,8 +292,8 @@ export interface BurndownPoint {
 }
 
 /**
- * Generates daily burndown data for a sprint.
- * Uses updated_at as a proxy for when issues were moved to 'done'.
+ * Generates daily burndown data for a sprint, based on when each issue was
+ * completed (completed_at is maintained by a database trigger).
  */
 export async function getBurndownData(
   projectId: string,
@@ -291,15 +305,15 @@ export async function getBurndownData(
 
   const { data: issues } = await jiraDb
     .from('issues')
-    .select('story_points, status, updated_at')
+    .select('story_points, status, updated_at, completed_at')
     .eq('project_id', projectId)
     .eq('sprint_id', sprintId)
     .eq('is_archived', false);
 
   if (!issues || issues.length === 0) return [];
 
-  const startDate = new Date(sprint.start_date);
-  const endDate = new Date(sprint.end_date);
+  const startDate = parseDay(sprint.start_date);
+  const endDate = parseDay(sprint.end_date);
   const today = new Date();
   const cutoff = today < endDate ? today : endDate;
 
@@ -310,15 +324,17 @@ export async function getBurndownData(
 
   // Build day-by-day series
   const points: BurndownPoint[] = [];
-  const days = Math.ceil((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1;
+  const days = Math.round((endDate.getTime() - startDate.getTime()) / 86_400_000) + 1;
 
   for (let d = 0; d < days; d++) {
     const date = new Date(startDate);
     date.setDate(startDate.getDate() + d);
-    const dateStr = date.toISOString().split('T')[0];
+    const dateStr = formatDay(date);
+    const endOfDay = new Date(date);
+    endOfDay.setDate(date.getDate() + 1);
 
     // Ideal: linear decay from totalPoints to 0
-    const ideal = Math.round(totalPoints * (1 - d / (days - 1)));
+    const ideal = Math.round(totalPoints * (1 - d / Math.max(days - 1, 1)));
 
     // Actual: only compute up to today (future is undefined)
     if (date > cutoff) {
@@ -327,14 +343,17 @@ export async function getBurndownData(
     }
 
     const burned = (
-      issues as Array<{ story_points: number | null; status: string; updated_at: string }>
+      issues as Array<{
+        story_points: number | null;
+        status: string;
+        updated_at: string;
+        completed_at: string | null;
+      }>
     )
-      .filter(
-        (i) =>
-          i.status === 'done' &&
-          i.updated_at &&
-          new Date(i.updated_at) <= new Date(dateStr + 'T23:59:59Z')
-      )
+      .filter((i) => {
+        const doneAt = i.completed_at ?? i.updated_at;
+        return i.status === 'done' && doneAt && new Date(doneAt) < endOfDay;
+      })
       .reduce((sum, i) => sum + (i.story_points ?? 0), 0);
 
     points.push({ date: dateStr, remaining: totalPoints - burned, ideal });
@@ -450,6 +469,17 @@ export async function syncFromGitHub(
     ...(settings.token ? { Authorization: `Bearer ${settings.token}` } : {}),
   };
 
+  const { data: projectData } = await jiraDb
+    .from('projects')
+    .select('key')
+    .eq('id', projectId)
+    .single();
+  const projectKey = (projectData as { key: string } | null)?.key;
+  if (!projectKey) {
+    result.errors.push('Project not found');
+    return result;
+  }
+
   const synced = await getSyncedItems(projectId);
   const syncedSet = new Set(synced.map((s) => `${s.github_type}-${s.github_number}`));
 
@@ -459,7 +489,13 @@ export async function syncFromGitHub(
         ? `https://api.github.com/repos/${settings.owner}/${settings.repo}/pulls?state=open&per_page=50`
         : `https://api.github.com/repos/${settings.owner}/${settings.repo}/issues?state=open&per_page=50&filter=all`;
 
-    const res = await fetch(endpoint, { headers });
+    let res: Response;
+    try {
+      res = await fetch(endpoint, { headers });
+    } catch {
+      result.errors.push(`Could not reach GitHub (${type})`);
+      return;
+    }
     if (!res.ok) {
       result.errors.push(`GitHub API error (${type}): ${res.status} ${res.statusText}`);
       return;
@@ -480,14 +516,6 @@ export async function syncFromGitHub(
         `${item.body ?? '_No description provided._'}\n\n` +
         `🔗 [View on GitHub](${item.html_url})`;
 
-      // Get project key for ticket ID generation
-      const { data: projectData } = await jiraDb
-        .from('projects')
-        .select('key')
-        .eq('id', projectId)
-        .single();
-      const projectKey = (projectData as { key: string } | null)?.key ?? 'PROJ';
-
       const created = await createIssue({
         project_id: projectId,
         project_key: projectKey,
@@ -502,6 +530,8 @@ export async function syncFromGitHub(
       if (created) {
         await markItemSynced(projectId, item.number, type, created.id);
         result.created++;
+      } else {
+        result.errors.push(`Could not create an issue for #${item.number}`);
       }
     }
   };
@@ -532,26 +562,28 @@ export async function getVelocityData(projectId: string): Promise<VelocityPoint[
     .filter((s) => s.status === 'active' || s.status === 'completed')
     .slice(-8); // last 8 sprints
 
-  const points: VelocityPoint[] = await Promise.all(
-    relevantSprints.map(async (sprint) => {
-      const { data } = await jiraDb
-        .from('issues')
-        .select('story_points, status')
-        .eq('project_id', projectId)
-        .eq('sprint_id', sprint.id)
-        .eq('is_archived', false);
+  if (relevantSprints.length === 0) return [];
 
-      const issues = (data ?? []) as { story_points: number | null; status: string }[];
-      const committed = issues.reduce((sum, i) => sum + (i.story_points ?? 0), 0);
-      const completed = issues
-        .filter((i) => i.status === 'done')
-        .reduce((sum, i) => sum + (i.story_points ?? 0), 0);
+  const { data } = await jiraDb
+    .from('issues')
+    .select('story_points, status, sprint_id')
+    .eq('project_id', projectId)
+    .in('sprint_id', relevantSprints.map((s) => s.id))
+    .eq('is_archived', false);
+  const issues = (data ?? []) as {
+    story_points: number | null;
+    status: string;
+    sprint_id: string;
+  }[];
 
-      return { sprint: sprint.name, committed, completed };
-    })
-  );
-
-  return points;
+  return relevantSprints.map((sprint) => {
+    const inSprint = issues.filter((i) => i.sprint_id === sprint.id);
+    const committed = inSprint.reduce((sum, i) => sum + (i.story_points ?? 0), 0);
+    const completed = inSprint
+      .filter((i) => i.status === 'done')
+      .reduce((sum, i) => sum + (i.story_points ?? 0), 0);
+    return { sprint: sprint.name, committed, completed };
+  });
 }
 
 // ── Recurring Issues ──────────────────────────────────────────────────────────
@@ -678,6 +710,16 @@ export async function getDependencies(issueId: string): Promise<IssueDependency[
   return (data as IssueDependency[]) ?? [];
 }
 
+/** Dependencies for many issues in a single query. */
+export async function getDependenciesForIssues(issueIds: string[]): Promise<IssueDependency[]> {
+  if (issueIds.length === 0) return [];
+  const { data } = await jiraDb
+    .from('issue_dependencies')
+    .select('*, depends_on:depends_on_id(id, ticket_id, title, status, type)')
+    .in('issue_id', issueIds);
+  return (data as IssueDependency[]) ?? [];
+}
+
 export async function addDependency(issueId: string, dependsOnId: string): Promise<void> {
   await jiraDb.from('issue_dependencies').upsert(
     { issue_id: issueId, depends_on_id: dependsOnId },
@@ -713,7 +755,8 @@ export async function logActivity(payload: {
 }
 
 // ── Automation Rules ──────────────────────────────────────────────────────────
-import type { AutomationRule, AutomationLog, CustomFieldDef, CustomFieldValue } from '../types';
+import type { AutomationRule, AutomationLog, AutomationTrigger, CustomFieldDef, CustomFieldValue } from '../types';
+import { actionUpdate, ruleMatches, SCHEDULED_TRIGGERS, type AutomationIssue } from './automation';
 
 export async function getAutomationRules(projectId: string): Promise<AutomationRule[]> {
   const { data } = await jiraDb.from('automation_rules').select('*')
@@ -740,61 +783,101 @@ export async function getAutomationLogs(ruleId: string): Promise<AutomationLog[]
   return (data as AutomationLog[]) ?? [];
 }
 
-// Run automations for an issue after a change
-export async function runAutomations(projectId: string, issue: { id: string; status: string; priority: string; sprint_id: string | null; updated_at: string }, trigger: string, triggerMeta?: Record<string, unknown>): Promise<void> {
+type RuleRunIssue = AutomationIssue & { ticket_id?: string; title?: string };
+
+async function applyRule(rule: AutomationRule, issue: RuleRunIssue): Promise<void> {
+  let detail: string;
+
+  if (rule.action_type === 'notify') {
+    detail = 'Notification sent';
+    if ('Notification' in window && Notification.permission === 'granted') {
+      new Notification(`⚙️ ${rule.name}`, {
+        body: [issue.ticket_id, issue.title].filter(Boolean).join(': '),
+        tag: `rule-${rule.id}-${issue.id}`,
+      });
+    }
+  } else {
+    const update = actionUpdate(rule);
+    if (!update) {
+      await jiraDb.from('automation_logs').insert({
+        rule_id: rule.id, issue_id: issue.id, result: 'error', detail: 'Action is not fully configured',
+      });
+      return;
+    }
+    const { error } = await jiraDb.from('issues').update(update.fields).eq('id', issue.id);
+    if (error) {
+      await jiraDb.from('automation_logs').insert({
+        rule_id: rule.id, issue_id: issue.id, result: 'error', detail: error.message,
+      });
+      return;
+    }
+    detail = update.detail;
+  }
+
+  await jiraDb.from('automation_logs').insert({ rule_id: rule.id, issue_id: issue.id, result: 'success', detail });
+  rule.run_count = (rule.run_count ?? 0) + 1;
+  await jiraDb
+    .from('automation_rules')
+    .update({ run_count: rule.run_count, last_run_at: new Date().toISOString() })
+    .eq('id', rule.id);
+}
+
+/** Runs the rules that react to a user action (status change, creation, …) on one issue. */
+export async function runAutomations(
+  projectId: string,
+  issue: RuleRunIssue,
+  trigger: AutomationTrigger,
+  triggerMeta?: Record<string, unknown>
+): Promise<void> {
   const rules = await getAutomationRules(projectId);
-  const activeRules = rules.filter((r) => r.is_active && r.trigger_type === trigger);
+  for (const rule of rules) {
+    if (!rule.is_active || rule.trigger_type !== trigger) continue;
+    if (ruleMatches(rule, issue, triggerMeta)) await applyRule(rule, issue);
+  }
+}
 
-  for (const rule of activeRules) {
-    try {
-      let matched = false;
-      const tv = rule.trigger_value ?? {};
+/**
+ * Runs the time-based rules ("stale in status", "due date reached") across the
+ * project. There is no server-side scheduler, so the app calls this when it is
+ * opened and periodically while it stays open. A rule is applied at most once
+ * per issue until that issue changes again.
+ */
+export async function runScheduledAutomations(projectId: string): Promise<number> {
+  const rules = (await getAutomationRules(projectId)).filter(
+    (r) => r.is_active && (SCHEDULED_TRIGGERS as readonly string[]).includes(r.trigger_type)
+  );
+  if (rules.length === 0) return 0;
 
-      if (trigger === 'status_changed') {
-        matched = (!tv['from'] || tv['from'] === triggerMeta?.['from']) &&
-                  (!tv['to']   || tv['to']   === triggerMeta?.['to']);
-      } else if (trigger === 'priority_changed') {
-        matched = (!tv['to'] || tv['to'] === triggerMeta?.['to']);
-      } else if (trigger === 'issue_created' || trigger === 'due_date_reached') {
-        matched = true;
-      } else if (trigger === 'days_in_status') {
-        const days = Number(tv['days'] ?? 3);
-        const inStatus = tv['status'] === issue.status;
-        const updatedAt = new Date(issue.updated_at);
-        const daysSince = (Date.now() - updatedAt.getTime()) / 86_400_000;
-        matched = inStatus && daysSince >= days;
-      }
+  const [{ data: issueRows }, { data: logRows }] = await Promise.all([
+    jiraDb
+      .from('issues')
+      .select('id, ticket_id, title, status, priority, sprint_id, due_date, updated_at')
+      .eq('project_id', projectId)
+      .eq('is_archived', false),
+    jiraDb
+      .from('automation_logs')
+      .select('rule_id, issue_id, ran_at')
+      .in('rule_id', rules.map((r) => r.id))
+      .eq('result', 'success'),
+  ]);
 
-      if (!matched) {
-        await jiraDb.from('automation_logs').insert({ rule_id: rule.id, issue_id: issue.id, result: 'skipped', detail: 'Condition not met' });
-        continue;
-      }
+  const lastRun = new Map<string, number>();
+  for (const log of (logRows ?? []) as { rule_id: string; issue_id: string | null; ran_at: string }[]) {
+    const key = `${log.rule_id}:${log.issue_id}`;
+    lastRun.set(key, Math.max(lastRun.get(key) ?? 0, new Date(log.ran_at).getTime()));
+  }
 
-      const av = rule.action_value ?? {};
-      let detail = '';
-
-      if (rule.action_type === 'change_status') {
-        await jiraDb.from('issues').update({ status: av['status'] }).eq('id', issue.id);
-        detail = `Changed status to ${av['status']}`;
-      } else if (rule.action_type === 'change_priority') {
-        await jiraDb.from('issues').update({ priority: av['priority'] }).eq('id', issue.id);
-        detail = `Changed priority to ${av['priority']}`;
-      } else if (rule.action_type === 'move_to_sprint') {
-        if (av['sprint_id']) {
-          await jiraDb.from('issues').update({ sprint_id: av['sprint_id'] }).eq('id', issue.id);
-          detail = `Moved to sprint`;
-        }
-      } else if (rule.action_type === 'assign_to') {
-        await jiraDb.from('issues').update({ assignee_id: av['user_id'] }).eq('id', issue.id);
-        detail = `Assigned to user`;
-      }
-
-      await jiraDb.from('automation_logs').insert({ rule_id: rule.id, issue_id: issue.id, result: 'success', detail });
-      await jiraDb.from('automation_rules').update({ run_count: (rule.run_count ?? 0) + 1, last_run_at: new Date().toISOString() }).eq('id', rule.id);
-    } catch (err) {
-      await jiraDb.from('automation_logs').insert({ rule_id: rule.id, issue_id: issue.id, result: 'error', detail: String(err) });
+  let applied = 0;
+  for (const rule of rules) {
+    for (const issue of (issueRows ?? []) as RuleRunIssue[]) {
+      if (!ruleMatches(rule, issue)) continue;
+      const ranAt = lastRun.get(`${rule.id}:${issue.id}`);
+      if (ranAt && ranAt >= new Date(issue.updated_at).getTime()) continue;
+      await applyRule(rule, issue);
+      applied++;
     }
   }
+  return applied;
 }
 
 // ── Custom Fields ─────────────────────────────────────────────────────────────

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import AppShell from './components/layout/AppShell';
 import AuthPage from './pages/AuthPage';
+import Toaster from './components/ui/Toaster';
 
 // Lazy-load heavy pages for better initial load
 const BoardPage = lazy(() => import('./pages/BoardPage'));
@@ -80,6 +81,7 @@ export default function App() {
     <BrowserRouter>
       <AppProvider>
         <AppRoutes />
+        <Toaster />
       </AppProvider>
     </BrowserRouter>
   );

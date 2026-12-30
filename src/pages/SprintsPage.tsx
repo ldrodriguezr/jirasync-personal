@@ -1,13 +1,14 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, Play, CheckCircle, Trash2, Zap, Calendar, Target } from 'lucide-react';
 import { format } from 'date-fns';
-import { getSprints, createSprint, updateSprint, deleteSprint, getIssues } from '../lib/db';
+import { getSprints, createSprint, updateSprint, deleteSprint, getIssues, runAutomations } from '../lib/db';
 import { useApp } from '../context/AppContext';
 import type { Sprint, Issue } from '../types';
 import { STATUS_COLORS } from '../types';
 import Button from '../components/ui/Button';
 import Modal from '../components/ui/Modal';
 import IssueTypeIcon from '../components/issues/IssueTypeIcon';
+import { parseDay } from '../lib/dates';
 
 interface SprintForm {
   name: string;
@@ -79,6 +80,11 @@ export default function SprintsPage() {
   const handleCompleteSprint = async (sprint: Sprint) => {
     if (!confirm(`Complete sprint "${sprint.name}"? Open issues will remain in the sprint.`)) return;
     await updateSprint(sprint.id, { status: 'completed' });
+    if (activeProject) {
+      for (const issue of getSprintIssues(sprint.id).filter((i) => i.status !== 'done')) {
+        await runAutomations(activeProject.id, issue, 'sprint_ended');
+      }
+    }
     await load();
   };
 
@@ -158,7 +164,7 @@ export default function SprintsPage() {
                       {sprint.start_date && (
                         <span className="flex items-center gap-1">
                           <Calendar size={11} />
-                          {format(new Date(sprint.start_date), 'MMM d')} – {sprint.end_date ? format(new Date(sprint.end_date), 'MMM d, yyyy') : '—'}
+                          {format(parseDay(sprint.start_date), 'MMM d')} – {sprint.end_date ? format(parseDay(sprint.end_date), 'MMM d, yyyy') : '—'}
                         </span>
                       )}
                       <span>{sprintIssues.length} issues · {doneCount} done · {totalPoints}pts total ({donePoints}pts done)</span>

@@ -4,7 +4,7 @@ import {
   Send, ExternalLink, Eye, Pencil, Play, Square, Clock, GitBranch, SlidersHorizontal,
 } from 'lucide-react';
 import { format } from 'date-fns';
-import { marked } from 'marked';
+import { renderMarkdown, safeHref } from '../../lib/markdown';
 import {
   getIssue, updateIssue, deleteIssue, archiveIssue,
   addChecklist, toggleChecklist, deleteChecklist,
@@ -109,10 +109,11 @@ export default function IssueModal({
 
   const patch = async (updates: Partial<Issue>) => {
     setSaving(true);
-    await updateIssue(issue.id, updates);
+    const ok = await updateIssue(issue.id, updates);
     await loadIssue();
     onUpdated();
     setSaving(false);
+    return ok;
   };
 
   const handleSaveText = async () => {
@@ -121,19 +122,24 @@ export default function IssueModal({
 
   const handleStatusChange = async (s: string) => {
     const prevStatus = issue!.status;
-    await patch({ status: s as IssueStatus });
-    if (activeProject && issue) {
+    const ok = await patch({ status: s as IssueStatus });
+    if (ok && activeProject && issue) {
       await runAutomations(activeProject.id, { ...issue, status: s }, 'status_changed', { from: prevStatus, to: s });
     }
   };
   const handleTypeChange = (t: string) => patch({ type: t as IssueType });
   const handlePriorityChange = async (p: string) => {
-    await patch({ priority: p as Priority });
-    if (activeProject && issue) {
+    const ok = await patch({ priority: p as Priority });
+    if (ok && activeProject && issue) {
       await runAutomations(activeProject.id, { ...issue, priority: p as Priority }, 'priority_changed', { to: p });
     }
   };
-  const handleAssigneeChange = (id: string) => patch({ assignee_id: id || null });
+  const handleAssigneeChange = async (id: string) => {
+    const ok = await patch({ assignee_id: id || null });
+    if (ok && id && activeProject && issue) {
+      await runAutomations(activeProject.id, issue, 'assigned_to', { to: id });
+    }
+  };
   const handleSprintChange = (id: string) => patch({ sprint_id: id || null });
   const handleDueDateChange = (d: string) => patch({ due_date: d || null });
   const handleStoryPointsChange = (sp: string) => patch({ story_points: sp ? Number(sp) : null });
@@ -352,7 +358,7 @@ export default function IssueModal({
                   className="min-h-[96px] border border-gray-200 dark:border-gray-700 rounded-lg p-3 bg-white dark:bg-gray-900 text-sm text-gray-700 dark:text-gray-300 prose prose-sm max-w-none"
                   dangerouslySetInnerHTML={{
                     __html: description
-                      ? marked.parse(description) as string
+                      ? renderMarkdown(description)
                       : '<span class="text-gray-400 italic">No description.</span>',
                   }}
                 />
@@ -450,7 +456,7 @@ export default function IssueModal({
                   <div key={l.id} className="flex items-center gap-2 group/link">
                     <LinkIcon size={12} className="text-blue-500 flex-shrink-0" />
                     <a
-                      href={l.url}
+                      href={safeHref(l.url)}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="text-sm text-blue-600 hover:underline flex-1 truncate"

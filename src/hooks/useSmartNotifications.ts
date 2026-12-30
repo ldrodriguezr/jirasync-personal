@@ -1,6 +1,7 @@
 import { useEffect, useRef, useCallback } from 'react';
-import { getIssues, getDependencies } from '../lib/db';
+import { getIssues, getDependenciesForIssues, runScheduledAutomations } from '../lib/db';
 import type { Issue } from '../types';
+import { daysUntil, isOverdue, parseDay } from '../lib/dates';
 
 interface SmartNotifConfig {
   projectId: string | undefined;
@@ -25,7 +26,7 @@ function markNotified(key: string) {
 }
 
 function notify(title: string, body: string, tag: string) {
-  if (Notification.permission !== 'granted') return;
+  if (!('Notification' in window) || Notification.permission !== 'granted') return;
   const notified = getNotified();
   if (notified[tag]) return; // Already notified recently
   markNotified(tag);
@@ -37,6 +38,15 @@ export function useSmartNotifications({ projectId, userId, enabled = true }: Sma
 
   const check = useCallback(async () => {
     if (!projectId || !userId || !enabled) return;
+
+    // Time-based automation rules have no server-side scheduler; run them here.
+    try {
+      await runScheduledAutomations(projectId);
+    } catch (err) {
+      console.error('Scheduled automations failed:', err);
+    }
+
+    if (!('Notification' in window)) return;
     if (Notification.permission === 'default') {
       await Notification.requestPermission();
     }
@@ -49,22 +59,22 @@ export function useSmartNotifications({ projectId, userId, enabled = true }: Sma
 
       // 1) Overdue issues
       const overdue = myIssues.filter(
-        (i) => i.due_date && i.status !== 'done' && new Date(i.due_date) < now
+        (i) => i.status !== 'done' && isOverdue(i.due_date, now)
       );
       overdue.forEach((i) => {
         notify(
           '⚠️ Overdue task',
-          `${i.ticket_id}: ${i.title} was due ${new Date(i.due_date!).toLocaleDateString()}`,
+          `${i.ticket_id}: ${i.title} was due ${parseDay(i.due_date!).toLocaleDateString()}`,
           `overdue-${i.id}`
         );
       });
 
       // 2) Due within 24 hours
-      const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000);
-      const dueSoon = myIssues.filter(
-        (i) => i.due_date && i.status !== 'done' &&
-               new Date(i.due_date) > now && new Date(i.due_date) <= tomorrow
-      );
+      const dueSoon = myIssues.filter((i) => {
+        if (!i.due_date || i.status === 'done') return false;
+        const days = daysUntil(i.due_date, now);
+        return days === 0 || days === 1;
+      });
       dueSoon.forEach((i) => {
         notify(
           '⏰ Due soon',
@@ -74,13 +84,15 @@ export function useSmartNotifications({ projectId, userId, enabled = true }: Sma
       });
 
       // 3) Blocked tasks — check if any dependency is now done
-      for (const issue of myIssues.filter((i) => i.status !== 'done')) {
-        const deps = await getDependencies(issue.id);
+      const openIssues = myIssues.filter((i) => i.status !== 'done');
+      const allDeps = await getDependenciesForIssues(openIssues.map((i) => i.id));
+      for (const issue of openIssues) {
+        const deps = allDeps.filter((d) => d.issue_id === issue.id);
         const allResolved = deps.length > 0 && deps.every((d) => {
           const dep = d.depends_on as Issue | undefined;
           return dep?.status === 'done';
         });
-        if (allResolved && deps.length > 0) {
+        if (allResolved) {
           notify(
             '🔓 Unblocked!',
             `${issue.ticket_id}: ${issue.title} — all blockers are resolved`,

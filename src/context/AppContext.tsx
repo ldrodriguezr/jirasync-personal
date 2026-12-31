@@ -6,6 +6,8 @@ import type { Profile, Project } from '../types';
 interface AppContextType {
   user: Profile | null;
   loading: boolean;
+  /** Signed in with the password, but the two-step code is still missing. */
+  mfaRequired: boolean;
   projects: Project[];
   /** Project shown on the board and calendar, and the default for new tasks. */
   activeProject: Project | null;
@@ -47,6 +49,7 @@ async function resolveProfile(authUser: AuthUser): Promise<Profile> {
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const [user, setUser] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [mfaRequired, setMfaRequired] = useState(false);
   const [projects, setProjects] = useState<Project[]>([]);
   const [activeProject, setActiveProjectState] = useState<Project | null>(null);
 
@@ -82,10 +85,24 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
         setProjects([]);
         setActiveProjectState(null);
+        setMfaRequired(false);
         setLoading(false);
         return;
       }
       if (loadedFor === authUser.id) return; // token refreshes re-emit the same user
+
+      // With two-step verification on, the database rejects everything until
+      // the code is entered, so ask for it before loading any data.
+      const { data: aal } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+      if (!mounted) return;
+      if (aal && aal.nextLevel === 'aal2' && aal.currentLevel !== 'aal2') {
+        setUser(fallbackProfile(authUser));
+        setMfaRequired(true);
+        setLoading(false);
+        return;
+      }
+      setMfaRequired(false);
+
       loadedFor = authUser.id;
       try {
         const profile = await resolveProfile(authUser);
@@ -115,7 +132,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AppContext.Provider
-      value={{ user, loading, projects, activeProject, setActiveProject, refreshProjects, refreshUser, signOut }}
+      value={{ user, loading, mfaRequired, projects, activeProject, setActiveProject, refreshProjects, refreshUser, signOut }}
     >
       {children}
     </AppContext.Provider>

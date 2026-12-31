@@ -26,3 +26,17 @@ export function daysUntil(day: string, now: Date = new Date()): number {
 export function isOverdue(day: string | null | undefined, now: Date = new Date()): boolean {
   return !!day && daysUntil(day, now) < 0;
 }
+
+/** Short human label for a due day: "Hoy", "Mañana", "Ayer" or e.g. "vie 15 ene". */
+export function dueLabel(day: string, now: Date = new Date()): string {
+  const days = daysUntil(day, now);
+  if (days === 0) return 'Hoy';
+  if (days === 1) return 'Mañana';
+  if (days === -1) return 'Ayer';
+  return parseDay(day).toLocaleDateString('es', { weekday: 'short', day: 'numeric', month: 'short' });
+}
+
+/** 'YYYY-MM-DD' for today plus `offset` days, in local time. */
+export function dayFromToday(offset = 0, now: Date = new Date()): string {
+  return formatDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+}

@@ -4,7 +4,6 @@ export interface AutomationIssue {
   id: string;
   status: string;
   priority: string;
-  sprint_id: string | null;
   due_date?: string | null;
   updated_at: string;
 }
@@ -29,8 +28,6 @@ export function ruleMatches(
     case 'priority_changed':
       return !tv['to'] || tv['to'] === meta['to'];
     case 'issue_created':
-    case 'assigned_to':
-    case 'sprint_ended':
       return true;
     case 'due_date_reached': {
       if (!issue.due_date || issue.status === 'done') return false;
@@ -54,13 +51,9 @@ export function actionUpdate(
   const av = rule.action_value ?? {};
   switch (rule.action_type) {
     case 'change_status':
-      return av['status'] ? { fields: { status: av['status'] }, detail: `Changed status to ${av['status']}` } : null;
+      return av['status'] ? { fields: { status: av['status'] }, detail: `Estado cambiado a ${av['status']}` } : null;
     case 'change_priority':
-      return av['priority'] ? { fields: { priority: av['priority'] }, detail: `Changed priority to ${av['priority']}` } : null;
-    case 'move_to_sprint':
-      return av['sprint_id'] ? { fields: { sprint_id: av['sprint_id'] }, detail: 'Moved to sprint' } : null;
-    case 'assign_to':
-      return av['user_id'] ? { fields: { assignee_id: av['user_id'] }, detail: 'Assigned to user' } : null;
+      return av['priority'] ? { fields: { priority: av['priority'] }, detail: `Prioridad cambiada a ${av['priority']}` } : null;
     default:
       return null;
   }

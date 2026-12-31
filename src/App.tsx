@@ -5,19 +5,11 @@ import AppShell from './components/layout/AppShell';
 import AuthPage from './pages/AuthPage';
 import Toaster from './components/ui/Toaster';
 
-// Lazy-load heavy pages for better initial load
+const TodayPage = lazy(() => import('./pages/TodayPage'));
 const BoardPage = lazy(() => import('./pages/BoardPage'));
-const BacklogPage = lazy(() => import('./pages/BacklogPage'));
-const SprintsPage = lazy(() => import('./pages/SprintsPage'));
-const DashboardPage = lazy(() => import('./pages/DashboardPage'));
-const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
 const CalendarPage = lazy(() => import('./pages/CalendarPage'));
-const GanttPage = lazy(() => import('./pages/GanttPage'));
-const WorkloadPage = lazy(() => import('./pages/WorkloadPage'));
-const ActivityPage = lazy(() => import('./pages/ActivityPage'));
+const ProjectsPage = lazy(() => import('./pages/ProjectsPage'));
 const AutomationsPage = lazy(() => import('./pages/AutomationsPage'));
-const PortfolioPage = lazy(() => import('./pages/PortfolioPage'));
-const CustomFieldsPage = lazy(() => import('./pages/CustomFieldsPage'));
 
 function PageLoader() {
   return (
@@ -56,20 +48,12 @@ function AppRoutes() {
     <AppShell>
       <Suspense fallback={<PageLoader />}>
         <Routes>
-          <Route path="/" element={<Navigate to="/board" replace />} />
-          <Route path="/board" element={<BoardPage />} />
-          <Route path="/backlog" element={<BacklogPage />} />
-          <Route path="/sprints" element={<SprintsPage />} />
-          <Route path="/calendar" element={<CalendarPage />} />
-          <Route path="/gantt" element={<GanttPage />} />
-          <Route path="/workload" element={<WorkloadPage />} />
-          <Route path="/activity" element={<ActivityPage />} />
-          <Route path="/automations" element={<AutomationsPage />} />
-          <Route path="/portfolio" element={<PortfolioPage />} />
-          <Route path="/custom-fields" element={<CustomFieldsPage />} />
-          <Route path="/dashboard" element={<DashboardPage />} />
-          <Route path="/projects" element={<ProjectsPage />} />
-          <Route path="*" element={<Navigate to="/board" replace />} />
+          <Route path="/hoy" element={<TodayPage />} />
+          <Route path="/tablero" element={<BoardPage />} />
+          <Route path="/calendario" element={<CalendarPage />} />
+          <Route path="/proyectos" element={<ProjectsPage />} />
+          <Route path="/automatizaciones" element={<AutomationsPage />} />
+          <Route path="*" element={<Navigate to="/hoy" replace />} />
         </Routes>
       </Suspense>
     </AppShell>

@@ -152,17 +152,17 @@ export default function ProjectsPage() {
           <Button onClick={openCreate}><Plus size={16} /> Create Project</Button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           {projects.map((p) => (
             <div
               key={p.id}
               className={`bg-white dark:bg-gray-900 rounded-xl border-2 p-5 cursor-pointer transition-all hover:shadow-md
-                ${activeProject?.id === p.id ? 'border-blue-500 shadow-blue-100 shadow-md' : 'border-gray-200 dark:border-gray-700'}`}
+                ${activeProject?.id === p.id ? 'border-blue-500 shadow-blue-100 dark:shadow-none shadow-md' : 'border-gray-200 dark:border-gray-700'}`}
               onClick={() => setActiveProject(p)}
             >
               <div className="flex items-start justify-between mb-3">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-lg flex items-center justify-center"
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 flex-shrink-0 rounded-lg flex items-center justify-center"
                     style={{ backgroundColor: p.color + '22' }}>
                     <span className="font-bold text-sm" style={{ color: p.color }}>{p.key}</span>
                   </div>
@@ -172,36 +172,38 @@ export default function ProjectsPage() {
                   </div>
                 </div>
                 {activeProject?.id === p.id && (
-                  <span className="text-[10px] bg-blue-100 text-blue-700 px-2 py-0.5 rounded-full font-semibold">Active</span>
+                  <span className="flex-shrink-0 text-[10px] bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-300 px-2 py-0.5 rounded-full font-semibold">Active</span>
                 )}
               </div>
               {p.description && (
                 <p className="text-xs text-gray-500 dark:text-gray-400 mb-3 line-clamp-2">{p.description}</p>
               )}
-              <div className="flex items-center gap-2 pt-3 border-t border-gray-100 dark:border-gray-800">
+              <div className="flex flex-wrap items-center gap-x-1 gap-y-1 pt-3 border-t border-gray-100 dark:border-gray-800">
                 <button
                   onClick={(e) => { e.stopPropagation(); openEdit(p.id); }}
-                  className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-blue-600 px-2 py-1 rounded hover:bg-blue-50 transition-colors"
+                  className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-blue-600 dark:hover:text-blue-400 px-2 py-1 rounded whitespace-nowrap hover:bg-blue-50 dark:hover:bg-gray-800 transition-colors"
                 >
                   <Pencil size={12} /> Edit
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); openTagManager(p.id); }}
-                  className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-purple-600 px-2 py-1 rounded hover:bg-purple-50 transition-colors"
+                  className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-purple-600 dark:hover:text-purple-400 px-2 py-1 rounded whitespace-nowrap hover:bg-purple-50 dark:hover:bg-gray-800 transition-colors"
                 >
                   <Tag size={12} /> Tags
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); openGitHubSync(p.id); }}
-                  className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:text-gray-100 px-2 py-1 rounded hover:bg-gray-100 dark:bg-gray-950 transition-colors"
+                  className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-100 px-2 py-1 rounded whitespace-nowrap hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors"
                 >
                   <Github size={12} /> GitHub
                 </button>
                 <button
                   onClick={(e) => { e.stopPropagation(); handleDelete(p.id, p.name); }}
-                  className="flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 px-2 py-1 rounded hover:bg-red-50 transition-colors"
+                  className="ml-auto flex items-center gap-1 text-xs text-gray-500 dark:text-gray-400 hover:text-red-600 dark:hover:text-red-400 px-2 py-1 rounded whitespace-nowrap hover:bg-red-50 dark:hover:bg-gray-800 transition-colors"
+                  title="Delete project"
+                  aria-label="Delete project"
                 >
-                  <Trash2 size={12} /> Delete
+                  <Trash2 size={13} />
                 </button>
               </div>
             </div>

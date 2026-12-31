@@ -4,6 +4,7 @@ import Button from '../ui/Button';
 import { inputClass, labelClass } from '../ui/styles';
 import { useApp } from '../../context/AppContext';
 import { updateProfile } from '../../lib/db';
+import TwoFactorSettings from './TwoFactorSettings';
 
 export default function SettingsModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { user, refreshUser } = useApp();
@@ -48,10 +49,12 @@ export default function SettingsModal({ open, onClose }: { open: boolean; onClos
           <span>
             <span className="block text-sm font-medium text-gray-800 dark:text-gray-200">Correo de la mañana</span>
             <span className="block text-xs text-gray-500 dark:text-gray-400">
-              Un resumen diario a {user.email} con lo vencido y lo de hoy. No se envía si no hay nada pendiente.
+              Un aviso diario a {user.email} con cuántas tareas hay vencidas y para hoy (sin títulos). No se envía si no hay nada pendiente.
             </span>
           </span>
         </label>
+
+        <TwoFactorSettings />
 
         <div>
           <span className={labelClass}>Avisos del navegador</span>

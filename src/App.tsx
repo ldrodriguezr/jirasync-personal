@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AppProvider, useApp } from './context/AppContext';
 import AppShell from './components/layout/AppShell';
 import AuthPage from './pages/AuthPage';
+import MfaChallengePage from './pages/MfaChallengePage';
 import Toaster from './components/ui/Toaster';
 
 const TodayPage = lazy(() => import('./pages/TodayPage'));
@@ -20,7 +21,7 @@ function PageLoader() {
 }
 
 function AppRoutes() {
-  const { user, loading } = useApp();
+  const { user, loading, mfaRequired } = useApp();
 
   if (loading) {
     return (
@@ -43,6 +44,8 @@ function AppRoutes() {
       </Routes>
     );
   }
+
+  if (mfaRequired) return <MfaChallengePage />;
 
   return (
     <AppShell>

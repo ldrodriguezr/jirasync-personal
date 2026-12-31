@@ -1,29 +1,15 @@
 import React from 'react';
-import { ArrowUp, ChevronUp, Minus, ChevronDown, ArrowDown, type LucideIcon } from 'lucide-react';
-import type { Priority } from '../../types';
+import { ChevronDown, ChevronsDown, ChevronsUp, ChevronUp, Minus } from 'lucide-react';
+import { PRIORITIES, PRIORITY_LABEL, type Priority } from '../../types';
 
-const MAP: Record<Priority, { Icon: LucideIcon; color: string; label: string }> = {
-  highest: { Icon: ArrowUp,    color: 'text-red-600',    label: 'Highest' },
-  high:    { Icon: ChevronUp,  color: 'text-orange-500', label: 'High'    },
-  medium:  { Icon: Minus,      color: 'text-yellow-500', label: 'Medium'  },
-  low:     { Icon: ChevronDown,color: 'text-blue-400',   label: 'Low'     },
-  lowest:  { Icon: ArrowDown,  color: 'text-gray-400',   label: 'Lowest'  },
-};
+const ICONS = { highest: ChevronsUp, high: ChevronUp, medium: Minus, low: ChevronDown, lowest: ChevronsDown };
 
-export default function PriorityIcon({
-  priority,
-  size = 14,
-  showLabel = false,
-}: {
-  priority: Priority;
-  size?: number;
-  showLabel?: boolean;
-}) {
-  const { Icon, color, label } = MAP[priority] ?? MAP.medium;
+export default function PriorityIcon({ priority, size = 14 }: { priority: Priority; size?: number }) {
+  const Icon = ICONS[priority] ?? Minus;
+  const color = PRIORITIES.find((p) => p.value === priority)?.color ?? 'text-gray-400';
   return (
-    <span className={`inline-flex items-center gap-1 ${color}`}>
-      <Icon size={size} />
-      {showLabel && <span className="text-xs">{label}</span>}
+    <span className={color} title={`Prioridad: ${PRIORITY_LABEL[priority] ?? priority}`}>
+      <Icon size={size} aria-hidden="true" />
     </span>
   );
 }

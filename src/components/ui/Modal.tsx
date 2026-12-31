@@ -1,25 +1,23 @@
 import React, { useEffect } from 'react';
 import { X } from 'lucide-react';
+import { iconButtonClass } from './styles';
 
 interface ModalProps {
   open: boolean;
   onClose: () => void;
   title?: string;
   children: React.ReactNode;
-  size?: 'sm' | 'md' | 'lg' | 'xl';
+  size?: 'sm' | 'md' | 'lg';
 }
 
-const sizeClass = {
-  sm: 'max-w-sm',
-  md: 'max-w-lg',
-  lg: 'max-w-2xl',
-  xl: 'max-w-4xl',
-};
+const sizeClass = { sm: 'sm:max-w-sm', md: 'sm:max-w-lg', lg: 'sm:max-w-3xl' };
 
+/** Centered dialog on desktop, bottom sheet on phones. */
 export default function Modal({ open, onClose, title, children, size = 'md' }: ModalProps) {
   useEffect(() => {
+    if (!open) return;
     const handler = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
-    if (open) document.addEventListener('keydown', handler);
+    document.addEventListener('keydown', handler);
     return () => document.removeEventListener('keydown', handler);
   }, [open, onClose]);
 
@@ -27,22 +25,25 @@ export default function Modal({ open, onClose, title, children, size = 'md' }: M
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center sm:p-4 bg-black/50 backdrop-blur-sm"
       onClick={onClose}
     >
       <div
-        className={`w-full ${sizeClass[size]} bg-white dark:bg-gray-900 rounded-xl shadow-2xl overflow-hidden`}
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        className={`w-full ${sizeClass[size]} max-h-[92dvh] flex flex-col bg-white dark:bg-gray-900 rounded-t-2xl sm:rounded-xl shadow-2xl overflow-hidden`}
         onClick={(e) => e.stopPropagation()}
       >
         {title && (
-          <div className="flex items-center justify-between px-5 py-4 border-b border-gray-100 dark:border-gray-800">
-            <h2 className="font-semibold text-gray-800 dark:text-gray-200">{title}</h2>
-            <button onClick={onClose} className="p-1 hover:bg-gray-100 dark:bg-gray-950 rounded text-gray-500 dark:text-gray-400">
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-gray-100 dark:border-gray-800 flex-shrink-0">
+            <h2 className="font-semibold text-gray-800 dark:text-gray-100">{title}</h2>
+            <button onClick={onClose} className={iconButtonClass} aria-label="Cerrar">
               <X size={16} />
             </button>
           </div>
         )}
-        {children}
+        <div className="overflow-y-auto">{children}</div>
       </div>
     </div>
   );

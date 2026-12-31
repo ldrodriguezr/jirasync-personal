@@ -1,45 +1,36 @@
 import { useEffect, useRef } from 'react';
 import { supabase } from '../lib/supabase';
+import { onIssuesChanged } from '../lib/events';
 
-/**
- * Subscribes to real-time changes on the jira.issues table for a given project.
- * Calls `onRefresh` after INSERT, UPDATE or DELETE events. Bursts of events
- * (e.g. re-ordering a column updates several rows) trigger a single refresh.
- *
- * Requirements: enable Realtime on the `jira.issues` table in your Supabase project
- * (Database → Replication → supabase_realtime publication → add jira.issues).
- */
 const REFRESH_DEBOUNCE_MS = 400;
 
-export function useRealtimeIssues(projectId: string | null, onRefresh: () => void) {
+/**
+ * Calls `onRefresh` whenever tasks change: from another device or tab (Supabase
+ * Realtime on jira.issues) or from elsewhere in this app (quick add, modal).
+ * Bursts of events trigger a single refresh.
+ */
+export function useIssuesRefresh(onRefresh: () => void) {
   const refreshRef = useRef(onRefresh);
   refreshRef.current = onRefresh;
 
   useEffect(() => {
-    if (!projectId) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    const schedule = () => {
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => refreshRef.current(), REFRESH_DEBOUNCE_MS);
+    };
 
     const channel = supabase
-      .channel(`issues-${projectId}`)
-      .on(
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        'postgres_changes' as any,
-        {
-          event: '*',
-          schema: 'jira',
-          table: 'issues',
-          filter: `project_id=eq.${projectId}`,
-        },
-        () => {
-          if (timer) clearTimeout(timer);
-          timer = setTimeout(() => refreshRef.current(), REFRESH_DEBOUNCE_MS);
-        }
-      )
+      .channel('issues-changes')
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      .on('postgres_changes' as any, { event: '*', schema: 'jira', table: 'issues' }, schedule)
       .subscribe();
+    const off = onIssuesChanged(() => refreshRef.current());
 
     return () => {
       if (timer) clearTimeout(timer);
+      off();
       supabase.removeChannel(channel);
     };
-  }, [projectId]);
+  }, []);
 }

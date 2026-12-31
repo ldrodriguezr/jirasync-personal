@@ -1,176 +1,110 @@
-import React, { useCallback, useEffect, useState } from 'react';
-import { ChevronLeft, ChevronRight, Calendar } from 'lucide-react';
-import {
-  startOfMonth, endOfMonth, startOfWeek, endOfWeek,
-  eachDayOfInterval, format, isSameMonth, isSameDay, isToday,
-  addMonths, subMonths,
-} from 'date-fns';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { getIssues } from '../lib/db';
+import { formatDay } from '../lib/dates';
 import { useApp } from '../context/AppContext';
+import { useUI } from '../context/UIContext';
+import { useIssuesRefresh } from '../hooks/useRealtimeIssues';
+import NoProject from '../components/layout/NoProject';
+import { iconButtonClass } from '../components/ui/styles';
 import type { Issue } from '../types';
-import IssueModal from '../components/issues/IssueModal';
-import PriorityIcon from '../components/issues/PriorityIcon';
-import { parseDay } from '../lib/dates';
 
-const STATUS_DOT: Record<string, string> = {
-  backlog:     'bg-gray-400',
-  todo:        'bg-slate-400',
-  in_progress: 'bg-blue-500',
-  review:      'bg-purple-500',
-  done:        'bg-green-500',
-};
+const WEEKDAYS = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
 
 export default function CalendarPage() {
-  const { user, activeProject, profiles } = useApp();
+  const { activeProject } = useApp();
+  const { openIssue, openQuickAdd } = useUI();
   const [issues, setIssues] = useState<Issue[]>([]);
-  const [month, setMonth] = useState(new Date());
-  const [openIssueId, setOpenIssueId] = useState<string | null>(null);
-  const [sprints, setSprints] = useState<import('../types').Sprint[]>([]);
+  const [month, setMonth] = useState(() => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), 1); });
+  const projectId = activeProject?.id;
 
   const load = useCallback(async () => {
-    if (!activeProject) return;
-    const [iss, { getSprints }] = await Promise.all([
-      getIssues(activeProject.id, { includeArchived: false }),
-      import('../lib/db'),
-    ]);
-    setIssues(iss.filter((i: Issue) => i.due_date));
-    getSprints(activeProject.id).then(setSprints);
-  }, [activeProject]);
+    if (projectId) setIssues(await getIssues(projectId));
+  }, [projectId]);
+  useEffect(() => { setIssues([]); load(); }, [load]);
+  useIssuesRefresh(load);
 
-  useEffect(() => { load(); }, [load]);
+  // Six weeks starting on the Monday on or before the 1st.
+  const days = useMemo(() => {
+    const offset = (month.getDay() + 6) % 7;
+    return Array.from({ length: 42 }, (_, i) => new Date(month.getFullYear(), month.getMonth(), 1 - offset + i));
+  }, [month]);
 
-  // Calendar grid
-  const monthStart = startOfMonth(month);
-  const monthEnd = endOfMonth(month);
-  const calStart = startOfWeek(monthStart, { weekStartsOn: 1 });
-  const calEnd = endOfWeek(monthEnd, { weekStartsOn: 1 });
-  const days = eachDayOfInterval({ start: calStart, end: calEnd });
+  const byDay = useMemo(() => {
+    const map = new Map<string, Issue[]>();
+    for (const i of issues) {
+      if (!i.due_date) continue;
+      const key = i.due_date.slice(0, 10);
+      map.set(key, [...(map.get(key) ?? []), i]);
+    }
+    return map;
+  }, [issues]);
 
-  const issuesByDay = (day: Date) =>
-    issues.filter((i) => i.due_date && isSameDay(parseDay(i.due_date), day));
+  if (!activeProject) return <NoProject />;
 
-  if (!activeProject) {
-    return (
-      <div className="flex items-center justify-center h-full text-gray-400">
-        <div className="text-center">
-          <Calendar size={32} className="mx-auto mb-2 opacity-40" />
-          <p className="text-sm">Select a project to view the calendar</p>
-        </div>
-      </div>
-    );
-  }
+  const todayKey = formatDay(new Date());
+  const shift = (n: number) => setMonth((m) => new Date(m.getFullYear(), m.getMonth() + n, 1));
 
   return (
-    <div className="p-6 h-full flex flex-col">
-      {/* Header */}
-      <div className="flex items-center justify-between mb-6">
-        <div>
-          <h1 className="text-xl font-semibold text-gray-900 dark:text-gray-100">Calendar</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">Issues with due dates</p>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setMonth((m) => subMonths(m, 1))}
-            className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 dark:bg-gray-800 transition-colors text-gray-500 dark:text-gray-400"
-          >
-            <ChevronLeft size={16} />
-          </button>
-          <span className="text-sm font-semibold text-gray-700 dark:text-gray-300 min-w-[130px] text-center">
-            {format(month, 'MMMM yyyy')}
-          </span>
-          <button
-            onClick={() => setMonth((m) => addMonths(m, 1))}
-            className="p-2 rounded-lg border border-gray-200 dark:border-gray-700 hover:bg-gray-50 dark:hover:bg-gray-800 dark:bg-gray-800 transition-colors text-gray-500 dark:text-gray-400"
-          >
-            <ChevronRight size={16} />
-          </button>
-          <button
-            onClick={() => setMonth(new Date())}
-            className="ml-1 px-3 py-1.5 text-xs font-medium border border-gray-200 dark:border-gray-700 rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 dark:bg-gray-800 text-gray-600 dark:text-gray-400 transition-colors"
-          >
-            Today
-          </button>
-        </div>
+    <div className="flex flex-col h-full p-3 sm:p-6">
+      <div className="flex items-center gap-2 mb-3">
+        <h1 className="text-lg font-bold text-gray-900 dark:text-gray-100 first-letter:uppercase mr-auto">
+          {month.toLocaleDateString('es', { month: 'long', year: 'numeric' })}
+        </h1>
+        <button onClick={() => shift(-1)} className={iconButtonClass} aria-label="Mes anterior"><ChevronLeft size={18} /></button>
+        <button
+          onClick={() => { const d = new Date(); setMonth(new Date(d.getFullYear(), d.getMonth(), 1)); }}
+          className="px-2.5 py-1 text-xs rounded-md border border-gray-300 dark:border-gray-700 text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-800"
+        >
+          Hoy
+        </button>
+        <button onClick={() => shift(1)} className={iconButtonClass} aria-label="Mes siguiente"><ChevronRight size={18} /></button>
       </div>
 
-      {/* Day headers */}
-      <div className="grid grid-cols-7 mb-1">
-        {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
-          <div key={d} className="text-[11px] font-semibold text-gray-400 uppercase tracking-wide text-center py-1">
-            {d}
-          </div>
-        ))}
+      <div className="grid grid-cols-7 text-center text-[11px] font-semibold uppercase text-gray-500 dark:text-gray-400 mb-1">
+        {WEEKDAYS.map((d) => <div key={d}>{d}</div>)}
       </div>
 
-      {/* Calendar grid */}
-      <div className="grid grid-cols-7 flex-1 border-t border-l border-gray-200 dark:border-gray-700 rounded-lg overflow-hidden">
+      <div className="flex-1 grid grid-cols-7 grid-rows-6 gap-px bg-gray-200 dark:bg-gray-800 border border-gray-200 dark:border-gray-800 rounded-xl overflow-hidden min-h-[28rem]">
         {days.map((day) => {
-          const dayIssues = issuesByDay(day);
-          const isCurrentMonth = isSameMonth(day, month);
-          const todayCell = isToday(day);
-
+          const key = formatDay(day);
+          const list = byDay.get(key) ?? [];
+          const inMonth = day.getMonth() === month.getMonth();
           return (
             <div
-              key={day.toISOString()}
-              className={`border-b border-r border-gray-200 dark:border-gray-700 p-1.5 min-h-[100px] ${
-                isCurrentMonth ? 'bg-white dark:bg-gray-900' : 'bg-gray-50 dark:bg-gray-800'
-              }`}
+              key={key}
+              onClick={() => openQuickAdd({ dueDate: key, projectId })}
+              className={`min-w-0 p-1 cursor-pointer hover:bg-blue-50 dark:hover:bg-gray-800
+                ${inMonth ? 'bg-white dark:bg-gray-900' : 'bg-gray-50 dark:bg-gray-950'}`}
             >
-              {/* Date number */}
-              <div className="flex justify-end mb-1">
-                <span
-                  className={`text-xs font-medium w-6 h-6 flex items-center justify-center rounded-full ${
-                    todayCell
-                      ? 'bg-blue-600 text-white'
-                      : isCurrentMonth
-                      ? 'text-gray-700 dark:text-gray-300'
-                      : 'text-gray-300'
-                  }`}
-                >
-                  {format(day, 'd')}
+              <div className="flex justify-end">
+                <span className={`text-xs w-6 h-6 flex items-center justify-center rounded-full
+                  ${key === todayKey ? 'bg-blue-600 text-white font-semibold' : inMonth ? 'text-gray-700 dark:text-gray-300' : 'text-gray-400 dark:text-gray-600'}`}>
+                  {day.getDate()}
                 </span>
               </div>
-
-              {/* Issues */}
               <div className="space-y-0.5">
-                {dayIssues.slice(0, 3).map((issue) => (
+                {list.slice(0, 3).map((i) => (
                   <button
-                    key={issue.id}
-                    onClick={() => setOpenIssueId(issue.id)}
-                    className="w-full text-left flex items-center gap-1.5 px-1.5 py-1 rounded text-[11px] bg-blue-50 dark:bg-blue-900/40 hover:bg-blue-100 dark:hover:bg-blue-900/60 border border-blue-100 dark:border-blue-800 transition-colors group"
+                    key={i.id}
+                    onClick={(e) => { e.stopPropagation(); openIssue(i.id); }}
+                    title={i.title}
+                    className={`block w-full truncate text-left text-[10px] sm:text-[11px] px-1 py-0.5 rounded
+                      ${i.status === 'done'
+                        ? 'line-through text-gray-400 bg-gray-100 dark:bg-gray-800'
+                        : key < todayKey
+                          ? 'bg-red-100 text-red-800 dark:bg-red-500/20 dark:text-red-300'
+                          : 'bg-blue-100 text-blue-800 dark:bg-blue-500/20 dark:text-blue-200'}`}
                   >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${
-                        STATUS_DOT[issue.status] ?? 'bg-gray-400'
-                      }`}
-                    />
-                    <span className="truncate text-gray-700 dark:text-gray-200 font-medium">{issue.title}</span>
-                    <PriorityIcon priority={issue.priority} size={10} />
+                    {i.title}
                   </button>
                 ))}
-                {dayIssues.length > 3 && (
-                  <p className="text-[10px] text-gray-400 px-1.5">
-                    +{dayIssues.length - 3} more
-                  </p>
-                )}
+                {list.length > 3 && <p className="text-[10px] text-gray-400 px-1">+{list.length - 3} más</p>}
               </div>
             </div>
           );
         })}
       </div>
-
-      {/* Issue modal */}
-      {openIssueId && user && (
-        <IssueModal
-          issueId={openIssueId}
-          currentUser={user}
-          profiles={profiles}
-          sprints={sprints}
-          onClose={() => setOpenIssueId(null)}
-          onDeleted={() => { setOpenIssueId(null); load(); }}
-          onUpdated={() => load()}
-        />
-      )}
     </div>
   );
 }

@@ -6,7 +6,6 @@ const issue = (over: Partial<AutomationIssue> = {}): AutomationIssue => ({
   id: 'i1',
   status: 'in_progress',
   priority: 'medium',
-  sprint_id: null,
   due_date: null,
   updated_at: new Date(2026, 0, 10, 12, 0).toISOString(),
   ...over,
@@ -42,7 +41,7 @@ describe('actionUpdate', () => {
   });
 
   it('refuses half-configured actions instead of writing nulls', () => {
-    expect(actionUpdate({ action_type: 'assign_to', action_value: {} })).toBeNull();
-    expect(actionUpdate({ action_type: 'move_to_sprint', action_value: { sprint_id: '' } })).toBeNull();
+    expect(actionUpdate({ action_type: 'change_status', action_value: {} })).toBeNull();
+    expect(actionUpdate({ action_type: 'change_priority', action_value: { priority: '' } })).toBeNull();
   });
 });

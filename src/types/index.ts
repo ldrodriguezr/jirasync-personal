@@ -1,34 +1,18 @@
-// ── Enums / union types ────────────────────────────────────────────────────────
+// ── Enums ─────────────────────────────────────────────────────────────────────
 
-export type IssueType = 'epic' | 'story' | 'task' | 'bug' | 'subtask';
-
-export type IssueStatus =
-  | 'backlog'
-  | 'todo'
-  | 'in_progress'
-  | 'review'
-  | 'done';
-
+export type IssueStatus = 'backlog' | 'todo' | 'in_progress' | 'review' | 'done';
 export type Priority = 'highest' | 'high' | 'medium' | 'low' | 'lowest';
+export type Recurrence = 'daily' | 'weekdays' | 'weekly' | 'monthly' | 'yearly';
 
-export type ProjectRole = 'admin' | 'manager' | 'member' | 'viewer';
-
-export type SprintStatus = 'planning' | 'active' | 'completed';
-
-export type RelationType =
-  | 'blocks'
-  | 'is_blocked_by'
-  | 'relates_to'
-  | 'duplicates'
-  | 'is_duplicated_by';
-
-// ── DB entities ────────────────────────────────────────────────────────────────
+// ── DB entities ───────────────────────────────────────────────────────────────
 
 export interface Profile {
   id: string;
   email: string;
   full_name: string | null;
   avatar_url: string | null;
+  timezone?: string;
+  digest_enabled?: boolean;
   created_at: string;
 }
 
@@ -42,60 +26,26 @@ export interface Project {
   created_at: string;
 }
 
-export interface ProjectMember {
-  id: string;
-  project_id: string;
-  user_id: string;
-  role: ProjectRole;
-  created_at: string;
-  profile?: Profile;
-}
-
-export interface Sprint {
-  id: string;
-  project_id: string;
-  name: string;
-  goal: string | null;
-  start_date: string | null;
-  end_date: string | null;
-  status: SprintStatus;
-  created_at: string;
-}
-
 export interface Issue {
   id: string;
   project_id: string;
   ticket_id: string;
   title: string;
   description: string | null;
-  type: IssueType;
   status: IssueStatus;
   priority: Priority;
-  story_points: number | null;
-  assignee_id: string | null;
-  reporter_id: string | null;
-  sprint_id: string | null;
-  parent_id: string | null;
-  epic_id: string | null;
   due_date: string | null;
   tag: string | null;
-  project_field: string | null;
-  requestor: string | null;
+  recurrence: Recurrence | null;
   order_rank: number;
   is_archived: boolean;
   created_at: string;
   updated_at: string;
   completed_at?: string | null;
-  // Joined / computed
-  assignee?: Profile | null;
-  reporter?: Profile | null;
-  sprint?: Sprint | null;
+  // Joined
   checklists?: IssueChecklist[];
   links?: IssueLink[];
   comments?: IssueComment[];
-  subtasks?: Issue[];
-  parent?: Issue | null;
-  epic?: Issue | null;
 }
 
 export interface IssueChecklist {
@@ -115,15 +65,6 @@ export interface IssueLink {
   created_at: string;
 }
 
-export interface IssueRelation {
-  id: string;
-  from_issue_id: string;
-  to_issue_id: string;
-  relation_type: RelationType;
-  created_at: string;
-  related_issue?: Issue;
-}
-
 export interface IssueComment {
   id: string;
   issue_id: string;
@@ -134,40 +75,6 @@ export interface IssueComment {
   created_at: string;
 }
 
-// ── Constants ─────────────────────────────────────────────────────────────────
-
-export const ISSUE_STATUSES: { value: IssueStatus; label: string }[] = [
-  { value: 'backlog', label: 'Backlog' },
-  { value: 'todo', label: 'To Do' },
-  { value: 'in_progress', label: 'In Progress' },
-  { value: 'review', label: 'Review' },
-  { value: 'done', label: 'Done' },
-];
-
-export const ISSUE_TYPES: { value: IssueType; label: string }[] = [
-  { value: 'epic', label: 'Epic' },
-  { value: 'story', label: 'Story' },
-  { value: 'task', label: 'Task' },
-  { value: 'bug', label: 'Bug' },
-  { value: 'subtask', label: 'Sub-task' },
-];
-
-export const PRIORITIES: { value: Priority; label: string }[] = [
-  { value: 'highest', label: 'Highest' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
-  { value: 'lowest', label: 'Lowest' },
-];
-
-export const STORY_POINTS = [1, 2, 3, 5, 8, 13, 21];
-
-/** @deprecated Tags are now stored per-project in Supabase (jira.project_tags).
- *  This constant is kept as a fallback while the migration is applied. */
-export const TAGS = ['Finance', 'Project', 'Cloud', 'Meeting', 'Bug', 'Feature'];
-
-// ── Project tags ───────────────────────────────────────────────────────────────
-
 export interface ProjectTag {
   id: string;
   project_id: string;
@@ -175,32 +82,6 @@ export interface ProjectTag {
   color: string;
   created_at: string;
 }
-
-export const STATUS_COLORS: Record<IssueStatus, string> = {
-  backlog: 'bg-gray-100 text-gray-700',
-  todo: 'bg-slate-100 text-slate-700',
-  in_progress: 'bg-blue-100 text-blue-700',
-  review: 'bg-purple-100 text-purple-700',
-  done: 'bg-green-100 text-green-700',
-};
-
-export const PRIORITY_COLORS: Record<Priority, string> = {
-  highest: 'text-red-600',
-  high: 'text-orange-500',
-  medium: 'text-yellow-500',
-  low: 'text-blue-400',
-  lowest: 'text-gray-400',
-};
-
-export const TYPE_COLORS: Record<IssueType, string> = {
-  epic: 'text-purple-600',
-  story: 'text-green-600',
-  task: 'text-blue-600',
-  bug: 'text-red-600',
-  subtask: 'text-sky-500',
-};
-
-// ── Tier 1 Types ──────────────────────────────────────────────────────────────
 
 export interface TimeEntry {
   id: string;
@@ -211,46 +92,26 @@ export interface TimeEntry {
   duration_secs: number | null;
   note: string | null;
   created_at: string;
-  actor_name?: string;
 }
 
 export interface IssueDependency {
   id: string;
   issue_id: string;
   depends_on_id: string;
-  depends_on?: Issue;
+  depends_on?: Pick<Issue, 'id' | 'ticket_id' | 'title' | 'status'>;
   created_at: string;
 }
 
-export interface ActivityItem {
-  id: string;
-  project_id: string;
-  issue_id: string | null;
-  user_id: string | null;
-  actor_name: string;
-  action: string;
-  detail: string | null;
-  created_at: string;
-  issue?: { ticket_id: string; title: string } | null;
-}
-
-// ── Tier 2 Types ──────────────────────────────────────────────────────────────
+// ── Automations ───────────────────────────────────────────────────────────────
 
 export type AutomationTrigger =
   | 'status_changed'
   | 'priority_changed'
   | 'due_date_reached'
-  | 'sprint_ended'
   | 'days_in_status'
-  | 'issue_created'
-  | 'assigned_to';
+  | 'issue_created';
 
-export type AutomationAction =
-  | 'change_status'
-  | 'change_priority'
-  | 'move_to_sprint'
-  | 'notify'
-  | 'assign_to';
+export type AutomationAction = 'change_status' | 'change_priority' | 'notify';
 
 export interface AutomationRule {
   id: string;
@@ -266,34 +127,35 @@ export interface AutomationRule {
   created_at: string;
 }
 
-export interface AutomationLog {
-  id: string;
-  rule_id: string;
-  issue_id: string | null;
-  result: 'success' | 'skipped' | 'error';
-  detail: string | null;
-  ran_at: string;
-}
+// ── Labels (Spanish UI) ───────────────────────────────────────────────────────
 
-export type CustomFieldType = 'text' | 'number' | 'select' | 'date' | 'boolean';
+export const STATUSES: { value: IssueStatus; label: string; dot: string }[] = [
+  { value: 'backlog',     label: 'Bandeja',   dot: 'bg-gray-400' },
+  { value: 'todo',        label: 'Por hacer', dot: 'bg-slate-400' },
+  { value: 'in_progress', label: 'En curso',  dot: 'bg-blue-500' },
+  { value: 'review',      label: 'En espera', dot: 'bg-purple-500' },
+  { value: 'done',        label: 'Hecho',     dot: 'bg-green-500' },
+];
 
-export interface CustomFieldDef {
-  id: string;
-  project_id: string;
-  name: string;
-  field_type: CustomFieldType;
-  options: string[] | null;
-  is_required: boolean;
-  order_rank: number;
-  created_at: string;
-}
+export const STATUS_LABEL = Object.fromEntries(STATUSES.map((s) => [s.value, s.label])) as Record<IssueStatus, string>;
 
-export interface CustomFieldValue {
-  id: string;
-  issue_id: string;
-  field_id: string;
-  value: string | null;
-  field?: CustomFieldDef;
-  created_at: string;
-  updated_at: string;
-}
+export const PRIORITIES: { value: Priority; label: string; color: string }[] = [
+  { value: 'highest', label: 'Muy alta', color: 'text-red-600 dark:text-red-400' },
+  { value: 'high',    label: 'Alta',     color: 'text-orange-500 dark:text-orange-400' },
+  { value: 'medium',  label: 'Media',    color: 'text-yellow-500 dark:text-yellow-400' },
+  { value: 'low',     label: 'Baja',     color: 'text-blue-500 dark:text-blue-400' },
+  { value: 'lowest',  label: 'Muy baja', color: 'text-gray-400' },
+];
+
+export const PRIORITY_LABEL = Object.fromEntries(PRIORITIES.map((p) => [p.value, p.label])) as Record<Priority, string>;
+export const PRIORITY_ORDER = Object.fromEntries(PRIORITIES.map((p, i) => [p.value, i])) as Record<Priority, number>;
+
+export const RECURRENCES: { value: Recurrence; label: string }[] = [
+  { value: 'daily',    label: 'Cada día' },
+  { value: 'weekdays', label: 'Lunes a viernes' },
+  { value: 'weekly',   label: 'Cada semana' },
+  { value: 'monthly',  label: 'Cada mes' },
+  { value: 'yearly',   label: 'Cada año' },
+];
+
+export const RECURRENCE_LABEL = Object.fromEntries(RECURRENCES.map((r) => [r.value, r.label])) as Record<Recurrence, string>;

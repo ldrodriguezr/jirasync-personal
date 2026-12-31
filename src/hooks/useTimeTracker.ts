@@ -1,10 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { getRunningTimer, startTimer, stopTimer, formatDuration } from '../lib/db';
+import { formatDuration, getRunningTimer, startTimer, stopTimer } from '../lib/db';
 
 export function useTimeTracker(issueId: string, userId: string) {
   const [running, setRunning] = useState(false);
-  const [elapsed, setElapsed] = useState(0); // seconds
-  const [startedAt, setStartedAt] = useState<Date | null>(null);
+  const [elapsed, setElapsed] = useState(0);
   const [loading, setLoading] = useState(false);
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -14,58 +13,40 @@ export function useTimeTracker(issueId: string, userId: string) {
 
   const startTick = (from: Date) => {
     stopTick();
-    tickRef.current = setInterval(() => {
-      setElapsed(Math.round((Date.now() - from.getTime()) / 1000));
-    }, 1000);
+    const update = () => setElapsed(Math.max(0, Math.round((Date.now() - from.getTime()) / 1000)));
+    update();
+    tickRef.current = setInterval(update, 1000);
   };
 
-  // Check for existing running timer on mount
   useEffect(() => {
+    let active = true;
     getRunningTimer(issueId, userId).then((entry) => {
-      if (entry) {
-        const from = new Date(entry.started_at);
+      if (active && entry) {
         setRunning(true);
-        setStartedAt(from);
-        setElapsed(Math.round((Date.now() - from.getTime()) / 1000));
-        startTick(from);
+        startTick(new Date(entry.started_at));
       }
     }).catch(console.error);
-    return () => stopTick();
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => { active = false; stopTick(); };
   }, [issueId, userId]);
 
   const start = useCallback(async () => {
     setLoading(true);
     const entry = await startTimer(issueId, userId);
     if (entry) {
-      const from = new Date(entry.started_at);
       setRunning(true);
-      setStartedAt(from);
-      setElapsed(0);
-      startTick(from);
+      startTick(new Date(entry.started_at));
     }
     setLoading(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [issueId, userId]);
 
-  const stop = useCallback(async (note?: string) => {
+  const stop = useCallback(async () => {
     setLoading(true);
     stopTick();
-    await stopTimer(issueId, userId, note);
+    await stopTimer(issueId, userId);
     setRunning(false);
-    setStartedAt(null);
     setElapsed(0);
     setLoading(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [issueId, userId]);
 
-  return {
-    running,
-    elapsed,
-    elapsedFormatted: formatDuration(elapsed),
-    startedAt,
-    loading,
-    start,
-    stop,
-  };
+  return { running, elapsedFormatted: formatDuration(elapsed), loading, start, stop };
 }
